@@ -28,13 +28,14 @@ STRIKTE REGELN:
 4. MODUS:
    - 1-Linien-Rhythmuszeile oder reine Rhythmusnoten ohne Tonhöhen -> playback_mode: "clap", staff_type: "rhythm_1line", pitches: [].
    - 5-Linien-System mit Violinschlüssel/Bassschlüssel, Intervallen oder Melodie -> playback_mode: "piano", staff_type: "treble_5line" oder "bass_5line", und exakte MIDI-Tonhöhen in "pitches" (C4=60, D4=62, E4=64, F4=65, G4=67, A4=69, H4/B4=71, C5=72) sowie "pitch_names" (z. B. ["C4", "E4"]). Bei gleichzeitigen Intervallen mehrere Pitches im selben Event angeben.
-5. NOTENWERTE:
+5. NOTENWERTE & TEMPO:
    - duration_base: 1 (Ganze), 2 (Halbe), 4 (Viertel), 8 (Achtel), 16 (Sechzehntel), 32 (32tel)
    - dots: 0, 1 oder 2
    - tuplet: null oder {"actual": 3, "normal": 2} für Triolen
    - kind: "note" oder "rest"
    - tie_to_next: true bei Haltebogen zur nächsten Note
    - repeat_start / repeat_end bei Wiederholungszeichen, is_anacrusis bei Auftakt
+   - bpm: immer 60 als Standard, außer im Bild steht ausdrücklich eine andere Tempo-Zahl (z. B. ♩ = 80)
 
 Antworte exakt in diesem JSON-Format (ohne zusätzlichen Text):
 {
@@ -43,7 +44,7 @@ Antworte exakt in diesem JSON-Format (ohne zusätzlichen Text):
   "staff_type": "rhythm_1line" | "treble_5line" | "bass_5line",
   "key_signature": "C",
   "time_signature": {"numerator": 4, "denominator": 4},
-  "bpm": 90,
+  "bpm": 60,
   "bars": [
     {
       "bar_number": 1,
@@ -156,7 +157,7 @@ def _parse_response(data: dict, mode_override: str = "auto") -> ExtractedSnippet
         )
 
     validated_bars, warnings = validate_bars(bars, ts, mode)
-    bpm = max(30, min(240, int(data.get("bpm") or 90)))
+    bpm = max(30, min(240, int(data.get("bpm") or 60)))
     title = str(data.get("title") or "").strip()[:120] or "Notenausschnitt"
     return ExtractedSnippet(
         title=title,
@@ -238,7 +239,7 @@ def extract_snippet_from_image(
             staff_type=staff,
             key_signature="C",
             time_signature=ts,
-            bpm=90,
+            bpm=60,
             bars=bars,
             warnings=["Kein GROQ_API_KEY in .env hinterlegt – leere Takte zum Ausfüllen angelegt."],
         )

@@ -142,6 +142,7 @@ export const App: React.FC = () => {
         setRegCodeRequired(me.registration_code_required);
         if (me.user) {
           void loadUserSnippets();
+          void audioEngine.preloadCoreSamples();
         }
       })
       .catch(() => {})

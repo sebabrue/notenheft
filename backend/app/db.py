@@ -100,6 +100,19 @@ def init_db() -> None:
             db.commit()
             logger.info("%d bestehende Takte wurden dem Account 'mori' zugeordnet.", res.rowcount)
 
+        # Einmalige idempotente Migration: alle bestehenden Takte auf Standardtempo 60 BPM setzen
+        db.execute(
+            text("CREATE TABLE IF NOT EXISTS app_migrations (name VARCHAR(64) PRIMARY KEY, applied_at DATETIME DEFAULT CURRENT_TIMESTAMP)")
+        )
+        already = db.execute(
+            text("SELECT 1 FROM app_migrations WHERE name = 'set_default_bpm_60'")
+        ).first()
+        if not already:
+            upd = db.execute(text("UPDATE snippets SET bpm = 60, render_hash = ''"))
+            db.execute(text("INSERT INTO app_migrations (name) VALUES ('set_default_bpm_60')"))
+            db.commit()
+            logger.info("Migration 'set_default_bpm_60': %d bestehende Takte auf 60 BPM gesetzt.", upd.rowcount or 0)
+
 
 def get_db() -> Generator[Session, None, None]:
     db = SessionLocal()

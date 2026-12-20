@@ -128,7 +128,7 @@ def create_empty_snippet(
     staff_type = "treble_5line" if playback_mode == "piano" else "rhythm_1line"
     ts = TimeSignature(numerator=4, denominator=4)
     bars, _ = validate_bars([Bar(bar_number=i, events=[]) for i in range(1, 5)], ts, playback_mode)
-    rhash = compute_render_hash(bars, ts, 90, playback_mode, 1, "metronome_click")
+    rhash = compute_render_hash(bars, ts, 60, playback_mode, 1, "metronome_click")
 
     s = Snippet(
         user_id=user.id,
@@ -139,7 +139,7 @@ def create_empty_snippet(
         key_signature="C",
         time_sig_num=4,
         time_sig_den=4,
-        bpm=90,
+        bpm=60,
         count_in_bars=1,
         empty_bar_behavior="metronome_click",
         bars_json=json.dumps([b.model_dump() for b in bars], ensure_ascii=False),
@@ -195,9 +195,10 @@ async def analyze_snippet(
         bars, _ = validate_bars([Bar(bar_number=i, events=[]) for i in range(1, 5)], ts, p_mode)
         s.playback_mode = p_mode
         s.staff_type = "treble_5line" if p_mode == "piano" else "rhythm_1line"
+        s.bpm = 60
         s.bars_json = json.dumps([b.model_dump() for b in bars], ensure_ascii=False)
         s.warnings_json = "[]"
-        s.render_hash = compute_render_hash(bars, ts, 90, p_mode, 1, "metronome_click")
+        s.render_hash = compute_render_hash(bars, ts, 60, p_mode, 1, "metronome_click")
         db.commit()
         db.refresh(s)
         return _serialize(s)
@@ -210,12 +211,13 @@ async def analyze_snippet(
         bars, _ = validate_bars([Bar(bar_number=i, events=[]) for i in range(1, 5)], ts, p_mode)
         s.playback_mode = p_mode
         s.staff_type = "treble_5line" if p_mode == "piano" else "rhythm_1line"
+        s.bpm = 60
         s.bars_json = json.dumps([b.model_dump() for b in bars], ensure_ascii=False)
         s.warnings_json = json.dumps(
             [f"Erkennung fehlgeschlagen ({exc}). Du kannst die Noten über 'Bearbeiten' eingeben oder erneut erkennen."],
             ensure_ascii=False,
         )
-        s.render_hash = compute_render_hash(bars, ts, 90, p_mode, 1, "metronome_click")
+        s.render_hash = compute_render_hash(bars, ts, 60, p_mode, 1, "metronome_click")
         db.commit()
         db.refresh(s)
         return _serialize(s)

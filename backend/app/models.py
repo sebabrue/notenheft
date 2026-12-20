@@ -43,7 +43,7 @@ class Snippet(Base):
     key_signature: Mapped[str] = mapped_column(String(8), default="C")
     time_sig_num: Mapped[int] = mapped_column(Integer, default=4)
     time_sig_den: Mapped[int] = mapped_column(Integer, default=4)
-    bpm: Mapped[int] = mapped_column(Integer, default=90)
+    bpm: Mapped[int] = mapped_column(Integer, default=60)
     count_in_bars: Mapped[int] = mapped_column(Integer, default=1)
     empty_bar_behavior: Mapped[str] = mapped_column(String(24), default="metronome_click")
     bars_json: Mapped[str] = mapped_column(Text, default="[]")

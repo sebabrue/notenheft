@@ -279,7 +279,7 @@ class MusicAudioEngine {
   private rafId: number | null = null;
 
   private currentItem: Snippet | null = null;
-  private currentBpm = 90;
+  private currentBpm = 60;
   private currentCountIn = 1;
   private loop = false;
 
@@ -294,6 +294,8 @@ class MusicAudioEngine {
   // Continuous absolute-time visual cue queue -> zero flicker across loop seams!
   private visualCues: VisualCue[] = [];
   private isPlaying = false;
+  private playSessionSeq = 0;
+  private lastHeardNow = 0;
   private lastEmittedKey = '';
   private listeners = new Set<(state: PlayheadState) => void>();
 
@@ -304,10 +306,52 @@ class MusicAudioEngine {
         (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
       this.ctx = new AC();
     }
-    if (this.ctx.state === 'suspended') {
-      void this.ctx.resume();
-    }
     return this.ctx;
+  }
+
+  /**
+   * Safari macOS/iOS CoreAudio warm-up:
+   * Resumes the context (must be initiated synchronously in the user click gesture!),
+   * fires a 1-sample silent buffer to wake the audio HAL, and waits until ctx.currentTime
+   * actually begins advancing before Beat 1 is scheduled.
+   */
+  private async warmUpAudioContext(ctx: AudioContext): Promise<void> {
+    if (ctx.state === 'suspended') {
+      try {
+        await ctx.resume();
+      } catch {
+        // ignore if already running
+      }
+    }
+
+    // Play an inaudible 1-sample buffer to force CoreAudio hardware wake-up on Safari
+    try {
+      const silent = ctx.createBuffer(1, 1, ctx.sampleRate);
+      const src = ctx.createBufferSource();
+      src.buffer = silent;
+      src.connect(ctx.destination);
+      src.start(0);
+    } catch {
+      // ignore
+    }
+
+    // Wait up to 250ms until the hardware audio clock is genuinely advancing
+    const t0 = ctx.currentTime;
+    const deadline = performance.now() + 250;
+    while (performance.now() < deadline) {
+      if (ctx.state === 'running' && ctx.currentTime > t0 + 0.005) {
+        break;
+      }
+      await new Promise((r) => setTimeout(r, 12));
+    }
+  }
+
+  async preloadCoreSamples(): Promise<void> {
+    try {
+      await Promise.all(['click_high', 'click_low', 'clap'].map((n) => this.loadSample(n)));
+    } catch {
+      // ignore background preload failure
+    }
   }
 
   private async loadSample(name: string): Promise<AudioBuffer> {
@@ -416,8 +460,17 @@ class MusicAudioEngine {
     opts?: { bpm?: number; loop?: boolean; countInBars?: number }
   ): Promise<void> {
     this.stop();
+    const session = ++this.playSessionSeq;
+
+    // IMPORTANT for Safari: create & kick off resume() synchronously inside the click handler!
     const ctx = this.ensureContext();
-    await this.preloadForItem(item);
+    const resumePromise = ctx.state === 'suspended' ? ctx.resume().catch(() => {}) : Promise.resolve();
+
+    await Promise.all([resumePromise, this.preloadForItem(item)]);
+    await this.warmUpAudioContext(ctx);
+
+    // If user clicked Stop or Play again while loading/warming up, abort cleanly
+    if (session !== this.playSessionSeq) return;
 
     this.currentItem = item;
     this.currentBpm = opts?.bpm ?? item.bpm;
@@ -429,10 +482,12 @@ class MusicAudioEngine {
     this.totalSec = built.totalSec;
     this.loopTemplate = buildTimeline(item, this.currentBpm, 0);
 
-    this.cycleStartCtxTime = ctx.currentTime + 0.08;
+    // Generous 140ms initial schedule lead after hardware warm-up so Safari never drops/delays Beat 1
+    this.cycleStartCtxTime = ctx.currentTime + 0.14;
     this.nextEventIdx = 0;
     this.playbackEndCtxTime = this.loop ? null : this.cycleStartCtxTime + this.totalSec;
     this.visualCues = [];
+    this.lastHeardNow = 0;
     this.isPlaying = true;
     this.lastEmittedKey = '';
 
@@ -460,6 +515,7 @@ class MusicAudioEngine {
   }
 
   stop(): void {
+    this.playSessionSeq++;
     if (this.schedulerTimer !== null) {
       clearInterval(this.schedulerTimer);
       this.schedulerTimer = null;
@@ -477,6 +533,7 @@ class MusicAudioEngine {
     }
     this.activeSources.clear();
     this.visualCues = [];
+    this.lastHeardNow = 0;
     const wasPlaying = this.isPlaying;
     this.isPlaying = false;
     this.currentItem = null;
@@ -489,9 +546,46 @@ class MusicAudioEngine {
     if (!this.ctx) return 0;
     const c = this.ctx as AudioContext & { outputLatency?: number; baseLatency?: number };
     const raw =
-      (typeof c.outputLatency === 'number' ? c.outputLatency : 0) ||
-      (typeof c.baseLatency === 'number' ? c.baseLatency : 0);
+      (typeof c.outputLatency === 'number' && c.outputLatency > 0 ? c.outputLatency : 0) ||
+      (typeof c.baseLatency === 'number' && c.baseLatency > 0 ? c.baseLatency : 0);
     return Math.max(0, Math.min(0.25, raw));
+  }
+
+  /**
+   * Returns the exact audio context time currently exiting the physical speakers.
+   * Uses getOutputTimestamp() (supported on Safari macOS/iOS, Chrome, Firefox)
+   * which accurately reflects CoreAudio & Bluetooth latency where outputLatency is 0 on Safari.
+   */
+  private getHeardContextTime(): number {
+    if (!this.ctx) return 0;
+    let heard = Math.max(0, this.ctx.currentTime - this.getOutputLatencySec());
+
+    if (typeof this.ctx.getOutputTimestamp === 'function') {
+      try {
+        const ts = this.ctx.getOutputTimestamp();
+        if (ts && typeof ts.contextTime === 'number' && Number.isFinite(ts.contextTime) && ts.contextTime > 0) {
+          let candidate = ts.contextTime;
+          if (typeof ts.performanceTime === 'number' && ts.performanceTime > 0) {
+            const deltaSec = (performance.now() - ts.performanceTime) / 1000;
+            if (deltaSec >= 0 && deltaSec <= 0.08) {
+              candidate += deltaSec;
+            }
+          }
+          // Sanity check: output timestamp must not be wildly divergent from currentTime
+          if (candidate <= this.ctx.currentTime + 0.02 && this.ctx.currentTime - candidate < 0.8) {
+            heard = candidate;
+          }
+        }
+      } catch {
+        // fallback to currentTime - outputLatency
+      }
+    }
+
+    // Keep monotonically non-decreasing during playback to prevent backward visual jitter
+    if (heard >= this.lastHeardNow) {
+      this.lastHeardNow = heard;
+    }
+    return this.lastHeardNow;
   }
 
   private scheduleAhead(): void {
@@ -557,7 +651,7 @@ class MusicAudioEngine {
     }
 
     // Stop cleanly when non-looping playback reaches its exact heard end
-    const heardNow = this.ctx.currentTime - this.getOutputLatencySec();
+    const heardNow = this.getHeardContextTime();
     if (!this.loop && this.playbackEndCtxTime !== null && heardNow >= this.playbackEndCtxTime) {
       this.stop();
     }
@@ -565,7 +659,7 @@ class MusicAudioEngine {
 
   private tickPlayhead(): void {
     if (!this.isPlaying || !this.ctx || !this.currentItem) return;
-    const heardNow = this.ctx.currentTime - this.getOutputLatencySec();
+    const heardNow = this.getHeardContextTime();
 
     let matchedIdx = -1;
     for (let i = this.visualCues.length - 1; i >= 0; i--) {
