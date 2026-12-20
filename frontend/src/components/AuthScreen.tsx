@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { KeyRound, Loader2, LogIn, UserPlus } from 'lucide-react';
+import { GraduationCap, KeyRound, Loader2, LogIn, UserPlus } from 'lucide-react';
 import { api } from '../api/client';
 import type { User } from '../types/music';
 import { DaisyDoodle, MeadowCornerDoodle, PencilStripe, PoppyBranchDoodle } from './FloralDecor';
@@ -7,11 +7,13 @@ import { DaisyDoodle, MeadowCornerDoodle, PencilStripe, PoppyBranchDoodle } from
 interface AuthScreenProps {
   registrationCodeRequired: boolean;
   onAuthenticated: (user: User) => void;
+  onOpenStudentMode: () => void;
 }
 
 export const AuthScreen: React.FC<AuthScreenProps> = ({
   registrationCodeRequired,
   onAuthenticated,
+  onOpenStudentMode,
 }) => {
   const [tab, setTab] = useState<'login' | 'register'>('login');
   const [username, setUsername] = useState('');
@@ -38,7 +40,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
   };
 
   return (
-    <div className="min-h-screen flex flex-col">
+    <div className="flex min-h-screen flex-col">
       <PencilStripe />
       <div className="flex flex-1 items-center justify-center px-4 py-10">
         <div className="paper-card relative w-full max-w-md overflow-hidden rounded-3xl p-7 sm:p-8">
@@ -53,6 +55,22 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                 Dein persönliches Musik- &amp; Rhythmus-Heft
               </p>
             </div>
+          </div>
+
+          {/* Schüler:innen-Schnellzugang ohne Login */}
+          <button
+            type="button"
+            onClick={onOpenStudentMode}
+            className="school-btn mb-5 flex w-full items-center justify-center gap-2 rounded-2xl border-2 border-[#E2B543] bg-[#FFF5CC] px-4 py-3 text-sm font-extrabold text-[#6E4D08] shadow-[0_3px_0_#DEC068] hover:bg-[#FFEFB3]"
+          >
+            <GraduationCap className="h-5 w-5 text-[#C58311]" />
+            Schüler:innen-Modus – Eigene Takte bauen
+          </button>
+
+          <div className="mb-5 flex items-center gap-3 text-[11px] font-bold uppercase tracking-wider text-[#9A8B76]">
+            <span className="h-px flex-1 bg-[#E5DAC4]" />
+            Lehrpersonen-Anmeldung
+            <span className="h-px flex-1 bg-[#E5DAC4]" />
           </div>
 
           {/* Tabs */}

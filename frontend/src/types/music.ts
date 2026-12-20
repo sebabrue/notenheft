@@ -3,6 +3,7 @@ export type PlaybackMode = 'clap' | 'piano';
 export type StaffType = 'rhythm_1line' | 'treble_5line' | 'bass_5line';
 export type BarStatus = 'playable' | 'empty_bar' | 'incomplete' | 'overflow';
 export type EmptyBarBehavior = 'metronome_click' | 'silent_beats';
+export type FolderColor = 'green' | 'yellow' | 'coral' | 'blue' | 'lavender';
 
 export interface User {
   id: string;
@@ -14,6 +15,13 @@ export interface User {
 export interface AuthMe {
   user: User | null;
   registration_code_required: boolean;
+}
+
+export interface Folder {
+  id: string;
+  name: string;
+  color: FolderColor;
+  created_at: string;
 }
 
 export interface TimeSignature {
@@ -53,6 +61,7 @@ export interface Bar {
 
 export interface Snippet {
   id: string;
+  folder_id: string | null;
   title: string;
   image_url: string | null;
   playback_mode: PlaybackMode;

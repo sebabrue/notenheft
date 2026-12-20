@@ -1,4 +1,4 @@
-import type { AuthMe, Snippet, SystemConfig, User } from '../types/music';
+import type { AuthMe, Folder, FolderColor, Snippet, SystemConfig, User } from '../types/music';
 
 async function apiJson<T>(url: string, init?: RequestInit): Promise<T> {
   const res = await fetch(url, { credentials: 'same-origin', ...init });
@@ -45,23 +45,57 @@ export const api = {
     return apiJson('/api/v1/auth/logout', { method: 'POST' });
   },
 
+  listFolders(): Promise<Folder[]> {
+    return apiJson('/api/v1/folders');
+  },
+
+  createFolder(name: string, color: FolderColor = 'green'): Promise<Folder> {
+    return apiJson('/api/v1/folders', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name, color }),
+    });
+  },
+
+  updateFolder(id: string, body: { name?: string; color?: FolderColor }): Promise<Folder> {
+    return apiJson(`/api/v1/folders/${id}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+  },
+
+  deleteFolder(id: string): Promise<void> {
+    return apiJson(`/api/v1/folders/${id}`, { method: 'DELETE' });
+  },
+
   listSnippets(): Promise<Snippet[]> {
     return apiJson('/api/v1/snippets');
   },
 
-  analyzeImage(file: File | Blob, mode: 'auto' | 'clap' | 'piano' = 'auto'): Promise<Snippet> {
+  analyzeImage(
+    file: File | Blob,
+    mode: 'auto' | 'clap' | 'piano' = 'auto',
+    folderId?: string | null
+  ): Promise<Snippet> {
     const fd = new FormData();
     const fname = file instanceof File && file.name ? file.name : 'screenshot.png';
     fd.append('file', file, fname);
     fd.append('mode', mode);
     fd.append('use_ai', 'true');
+    if (folderId) fd.append('folder_id', folderId);
     return apiJson('/api/v1/snippets/analyze', { method: 'POST', body: fd });
   },
 
-  createEmpty(mode: 'clap' | 'piano' = 'clap', title = 'Neuer Takt'): Promise<Snippet> {
+  createEmpty(
+    mode: 'clap' | 'piano' = 'clap',
+    title = 'Neuer Takt',
+    folderId?: string | null
+  ): Promise<Snippet> {
     const fd = new FormData();
     fd.append('mode', mode);
     fd.append('title', title);
+    if (folderId) fd.append('folder_id', folderId);
     return apiJson('/api/v1/snippets/empty', { method: 'POST', body: fd });
   },
 

@@ -75,6 +75,10 @@ def init_db() -> None:
                 conn.execute(text("ALTER TABLE snippets ADD COLUMN user_id VARCHAR(36)"))
                 conn.execute(text("CREATE INDEX IF NOT EXISTS ix_snippets_user_id ON snippets (user_id)"))
                 logger.info("Migration abgeschlossen: Spalte snippets.user_id hinzugefügt.")
+            if "folder_id" not in cols:
+                conn.execute(text("ALTER TABLE snippets ADD COLUMN folder_id VARCHAR(36)"))
+                conn.execute(text("CREATE INDEX IF NOT EXISTS ix_snippets_folder_id ON snippets (folder_id)"))
+                logger.info("Migration abgeschlossen: Spalte snippets.folder_id hinzugefügt.")
 
     Base.metadata.create_all(bind=engine)
 

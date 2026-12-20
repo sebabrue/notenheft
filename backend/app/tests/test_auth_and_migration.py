@@ -48,6 +48,36 @@ def test_registration_code_and_multi_account_isolation(monkeypatch):
     assert c_anna.get("/api/v1/snippets").status_code == 401
 
 
+def test_folders_crud_and_safe_deletion():
+    init_db()
+    c_mori = TestClient(app)
+    assert c_mori.post("/api/v1/auth/login", json={"username": "mori", "password": "herz"}).status_code == 200
+
+    # Create folder
+    r_f = c_mori.post("/api/v1/folders", json={"name": "Klasse 4a", "color": "blue"})
+    assert r_f.status_code == 201
+    fid = r_f.json()["id"]
+
+    # Create snippet directly in folder
+    r_s = c_mori.post("/api/v1/snippets/empty", data={"mode": "clap", "title": "Rhythmus A", "folder_id": fid})
+    assert r_s.status_code == 201
+    sid = r_s.json()["id"]
+    assert r_s.json()["folder_id"] == fid
+    assert r_s.json()["bpm"] == 60
+
+    # Rename folder
+    r_ren = c_mori.patch(f"/api/v1/folders/{fid}", json={"name": "Klasse 4b", "color": "coral"})
+    assert r_ren.status_code == 200
+    assert r_ren.json()["name"] == "Klasse 4b"
+
+    # Delete folder -> snippet MUST survive with folder_id = None!
+    assert c_mori.delete(f"/api/v1/folders/{fid}").status_code == 204
+    snips = c_mori.get("/api/v1/snippets").json()
+    found = [s for s in snips if s["id"] == sid]
+    assert len(found) == 1
+    assert found[0]["folder_id"] is None
+
+
 def test_legacy_db_migration_preserves_snippets_for_mori(tmp_path):
     """Simulates upgrading a pre-account SQLite DB: ensures 0 data loss and ownership transfer to mori."""
     legacy_db = tmp_path / "legacy.db"

@@ -9,6 +9,24 @@ PlaybackMode = Literal["clap", "piano"]
 StaffType = Literal["rhythm_1line", "treble_5line", "bass_5line"]
 BarStatus = Literal["playable", "empty_bar", "incomplete", "overflow"]
 EmptyBarBehavior = Literal["metronome_click", "silent_beats"]
+FolderColor = Literal["green", "yellow", "coral", "blue", "lavender"]
+
+
+class FolderOut(BaseModel):
+    id: str
+    name: str
+    color: FolderColor
+    created_at: datetime
+
+
+class FolderCreate(BaseModel):
+    name: str = Field(min_length=1, max_length=80)
+    color: FolderColor = "green"
+
+
+class FolderUpdate(BaseModel):
+    name: str | None = Field(default=None, min_length=1, max_length=80)
+    color: FolderColor | None = None
 
 
 class UserOut(BaseModel):
@@ -79,6 +97,7 @@ class Bar(BaseModel):
 
 class SnippetOut(BaseModel):
     id: str
+    folder_id: str | None = None
     title: str
     image_url: str | None = None
     playback_mode: PlaybackMode
@@ -96,6 +115,7 @@ class SnippetOut(BaseModel):
 
 
 class SnippetUpdate(BaseModel):
+    folder_id: str | None = None
     title: str | None = None
     playback_mode: PlaybackMode | None = None
     staff_type: StaffType | None = None

@@ -17,8 +17,17 @@ from app.core.generate_samples import PIANO_ANCHOR_MIDIS, generate_all_samples
 from app.core.music_validator import compute_render_hash, validate_bars
 from app.core.vision_extractor import extract_snippet_from_image
 from app.db import get_db
-from app.models import Snippet, User
-from app.schemas import Bar, SnippetOut, SnippetUpdate, SystemConfigOut, TimeSignature
+from app.models import Folder, Snippet, User
+from app.schemas import (
+    Bar,
+    FolderCreate,
+    FolderOut,
+    FolderUpdate,
+    SnippetOut,
+    SnippetUpdate,
+    SystemConfigOut,
+    TimeSignature,
+)
 
 router = APIRouter(prefix="/api/v1", tags=["snippets"])
 
@@ -53,11 +62,26 @@ def _get_owned_snippet(db: Session, snippet_id: str, user: User) -> Snippet:
     return s
 
 
+def _serialize_folder(f: Folder) -> FolderOut:
+    color = f.color if f.color in ("green", "yellow", "coral", "blue", "lavender") else "green"
+    return FolderOut(id=f.id, name=f.name, color=color, created_at=f.created_at)
+
+
+def _validate_owned_folder(db: Session, folder_id: str | None, user: User) -> str | None:
+    if not folder_id or not folder_id.strip():
+        return None
+    f = db.get(Folder, folder_id.strip())
+    if not f or f.user_id != user.id:
+        raise HTTPException(status_code=404, detail="Ordner nicht gefunden.")
+    return f.id
+
+
 def _serialize(s: Snippet) -> SnippetOut:
     bars = [Bar.model_validate(b) for b in json.loads(s.bars_json or "[]")]
     warnings = json.loads(s.warnings_json or "[]")
     return SnippetOut(
         id=s.id,
+        folder_id=s.folder_id,
         title=s.title,
         image_url=f"/api/v1/snippets/{s.id}/image" if s.image_path else None,
         playback_mode=s.playback_mode,
@@ -103,6 +127,73 @@ def serve_sample(filename: str):
     return FileResponse(path=target, media_type="audio/wav", headers={"Cache-Control": "public, max-age=86400"})
 
 
+@router.get("/folders", response_model=list[FolderOut])
+def list_folders(
+    user: User = Depends(require_user),
+    db: Session = Depends(get_db),
+):
+    rows = db.scalars(
+        select(Folder).where(Folder.user_id == user.id).order_by(Folder.created_at.asc())
+    ).all()
+    return [_serialize_folder(r) for r in rows]
+
+
+@router.post("/folders", response_model=FolderOut, status_code=201)
+def create_folder(
+    body: FolderCreate,
+    user: User = Depends(require_user),
+    db: Session = Depends(get_db),
+):
+    name = body.name.strip()[:80]
+    if not name:
+        raise HTTPException(status_code=400, detail="Bitte einen Ordnernamen eingeben.")
+    f = Folder(user_id=user.id, name=name, color=body.color)
+    db.add(f)
+    db.commit()
+    db.refresh(f)
+    return _serialize_folder(f)
+
+
+@router.patch("/folders/{folder_id}", response_model=FolderOut)
+def update_folder(
+    folder_id: str,
+    body: FolderUpdate,
+    user: User = Depends(require_user),
+    db: Session = Depends(get_db),
+):
+    f = db.get(Folder, folder_id)
+    if not f or f.user_id != user.id:
+        raise HTTPException(status_code=404, detail="Ordner nicht gefunden.")
+    if body.name is not None:
+        cleaned = body.name.strip()[:80]
+        if cleaned:
+            f.name = cleaned
+    if body.color is not None:
+        f.color = body.color
+    db.commit()
+    db.refresh(f)
+    return _serialize_folder(f)
+
+
+@router.delete("/folders/{folder_id}", status_code=204)
+def delete_folder(
+    folder_id: str,
+    user: User = Depends(require_user),
+    db: Session = Depends(get_db),
+):
+    f = db.get(Folder, folder_id)
+    if not f or f.user_id != user.id:
+        raise HTTPException(status_code=404, detail="Ordner nicht gefunden.")
+    # Takte behalten! Nur Zuordnung aufheben.
+    owned = db.scalars(
+        select(Snippet).where(Snippet.user_id == user.id, Snippet.folder_id == f.id)
+    ).all()
+    for sn in owned:
+        sn.folder_id = None
+    db.delete(f)
+    db.commit()
+
+
 @router.get("/snippets", response_model=list[SnippetOut])
 def list_snippets(
     user: User = Depends(require_user),
@@ -112,7 +203,7 @@ def list_snippets(
         select(Snippet)
         .where(Snippet.user_id == user.id)
         .order_by(Snippet.created_at.desc())
-        .limit(50)
+        .limit(200)
     ).all()
     return [_serialize(r) for r in rows]
 
@@ -121,9 +212,11 @@ def list_snippets(
 def create_empty_snippet(
     mode: str = Form(default="clap"),
     title: str = Form(default="Neuer Takt"),
+    folder_id: str = Form(default=""),
     user: User = Depends(require_user),
     db: Session = Depends(get_db),
 ):
+    valid_folder = _validate_owned_folder(db, folder_id, user)
     playback_mode = "piano" if mode == "piano" else "clap"
     staff_type = "treble_5line" if playback_mode == "piano" else "rhythm_1line"
     ts = TimeSignature(numerator=4, denominator=4)
@@ -132,6 +225,7 @@ def create_empty_snippet(
 
     s = Snippet(
         user_id=user.id,
+        folder_id=valid_folder,
         title=(title or "Neuer Takt").strip()[:255] or "Neuer Takt",
         image_path=None,
         playback_mode=playback_mode,
@@ -157,9 +251,11 @@ async def analyze_snippet(
     file: UploadFile = File(...),
     mode: str = Form(default="auto"),
     use_ai: bool = Form(default=True),
+    folder_id: str = Form(default=""),
     user: User = Depends(require_user),
     db: Session = Depends(get_db),
 ):
+    valid_folder = _validate_owned_folder(db, folder_id, user)
     raw = await file.read()
     max_bytes = settings.max_upload_mb * 1024 * 1024
     if not raw:
@@ -179,7 +275,7 @@ async def analyze_snippet(
     if use_ai and settings.groq_configured:
         _check_ai_rate_limit(user.id)
 
-    s = Snippet(user_id=user.id, title="Notenausschnitt")
+    s = Snippet(user_id=user.id, folder_id=valid_folder, title="Notenausschnitt")
     db.add(s)
     db.flush()
 
@@ -295,6 +391,8 @@ def update_snippet(
 ):
     s = _get_owned_snippet(db, snippet_id, user)
 
+    if "folder_id" in body.model_fields_set:
+        s.folder_id = _validate_owned_folder(db, body.folder_id, user)
     if body.title is not None:
         cleaned_title = body.title.strip()[:255]
         if cleaned_title:

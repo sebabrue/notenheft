@@ -4,6 +4,8 @@ import {
   ClipboardPaste,
   Download,
   Eraser,
+  Folder as FolderIcon,
+  FolderPlus,
   Hand,
   ImagePlus,
   Loader2,
@@ -19,6 +21,7 @@ import {
   Timer,
   Trash2,
   User as UserIcon,
+  X,
 } from 'lucide-react';
 import { api } from './api/client';
 import { audioEngine, IDLE_PLAYHEAD, type PlayheadState } from './audio/engine';
@@ -30,6 +33,7 @@ import {
   PoppyBranchDoodle,
 } from './components/FloralDecor';
 import { StaffNotation } from './components/StaffNotation';
+import { StudentWorkspace } from './components/StudentWorkspace';
 import {
   barCapacityQuarters,
   barTotalQuarters,
@@ -37,6 +41,8 @@ import {
   midiToPitchName,
   type Bar,
   type DurationBase,
+  type Folder,
+  type FolderColor,
   type MusicEvent,
   type Snippet,
   type StaffType,
@@ -58,6 +64,58 @@ const PIANO_KEYS = Array.from({ length: 30 }, (_, i) => {
   const name = midiToPitchName(midi);
   return { midi, name, isSharp: name.includes('#') };
 });
+
+const FOLDER_COLORS: {
+  id: FolderColor;
+  dot: string;
+  active: string;
+  idle: string;
+  badge: string;
+}[] = [
+  {
+    id: 'green',
+    dot: 'bg-[#55946D]',
+    active: 'border-[#3B7451] bg-[#55946D] text-white',
+    idle: 'border-[#B8D7C2] bg-[#EDF7F0] text-[#2F6344] hover:bg-[#DFF0E5]',
+    badge: 'bg-[#E3F3E8] text-[#2F6344]',
+  },
+  {
+    id: 'yellow',
+    dot: 'bg-[#EBB844]',
+    active: 'border-[#C48F1D] bg-[#EBB844] text-[#3B2A07]',
+    idle: 'border-[#EBD28C] bg-[#FFF8DF] text-[#7A5409] hover:bg-[#FFF0C2]',
+    badge: 'bg-[#FFF3C9] text-[#7A5409]',
+  },
+  {
+    id: 'coral',
+    dot: 'bg-[#E0735B]',
+    active: 'border-[#B64C35] bg-[#E0735B] text-white',
+    idle: 'border-[#ECC0B5] bg-[#FFF1ED] text-[#9C3B26] hover:bg-[#FDE2DA]',
+    badge: 'bg-[#FDE6DF] text-[#9C3B26]',
+  },
+  {
+    id: 'blue',
+    dot: 'bg-[#5B8FB9]',
+    active: 'border-[#3C6C92] bg-[#5B8FB9] text-white',
+    idle: 'border-[#B5CFE3] bg-[#EDF5FB] text-[#2E5B80] hover:bg-[#DCEBF7]',
+    badge: 'bg-[#E1EFF9] text-[#2E5B80]',
+  },
+  {
+    id: 'lavender',
+    dot: 'bg-[#9E80BC]',
+    active: 'border-[#735494] bg-[#9E80BC] text-white',
+    idle: 'border-[#D1C0E2] bg-[#F5EFFB] text-[#5B3E82] hover:bg-[#EAE0F6]',
+    badge: 'bg-[#EFE6F9] text-[#5B3E82]',
+  },
+];
+
+function folderStyle(color: FolderColor) {
+  return FOLDER_COLORS.find((c) => c.id === color) ?? FOLDER_COLORS[0];
+}
+
+function isStudentRoute(): boolean {
+  return window.location.pathname.replace(/\/+$/, '') === '/schueler';
+}
 
 function createEvent(duration_base: DurationBase, opts?: Partial<MusicEvent>): MusicEvent {
   return {
@@ -91,11 +149,21 @@ function recomputeBarStatuses(s: Snippet): Snippet {
   };
 }
 
+type FolderFilter = 'all' | 'unassigned' | string;
+
 export const App: React.FC = () => {
+  const [studentMode, setStudentMode] = useState<boolean>(() => isStudentRoute());
+
   const [authReady, setAuthReady] = useState(false);
   const [user, setUser] = useState<User | null>(null);
   const [regCodeRequired, setRegCodeRequired] = useState(true);
   const [config, setConfig] = useState<SystemConfig | null>(null);
+
+  const [folders, setFolders] = useState<Folder[]>([]);
+  const [activeFolder, setActiveFolder] = useState<FolderFilter>('all');
+  const [creatingFolder, setCreatingFolder] = useState(false);
+  const [newFolderName, setNewFolderName] = useState('');
+  const [newFolderColor, setNewFolderColor] = useState<FolderColor>('green');
 
   const [snippets, setSnippets] = useState<Snippet[]>([]);
   const [current, setCurrent] = useState<Snippet | null>(null);
@@ -119,10 +187,29 @@ export const App: React.FC = () => {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const saveTimerRef = useRef<number | null>(null);
 
-  const loadUserSnippets = useCallback(async () => {
+  useEffect(() => {
+    const onPop = () => setStudentMode(isStudentRoute());
+    window.addEventListener('popstate', onPop);
+    return () => window.removeEventListener('popstate', onPop);
+  }, []);
+
+  const openStudentMode = () => {
+    audioEngine.stop();
+    window.history.pushState({}, '', '/schueler');
+    setStudentMode(true);
+  };
+
+  const leaveStudentMode = () => {
+    audioEngine.stop();
+    window.history.pushState({}, '', '/');
+    setStudentMode(false);
+  };
+
+  const loadUserData = useCallback(async () => {
     try {
-      const list = await api.listSnippets();
+      const [list, folderList] = await Promise.all([api.listSnippets(), api.listFolders()]);
       setSnippets(list);
+      setFolders(folderList);
       setCurrent(list[0] ?? null);
       setHistory([]);
       setIsEditing(false);
@@ -141,14 +228,14 @@ export const App: React.FC = () => {
         setUser(me.user);
         setRegCodeRequired(me.registration_code_required);
         if (me.user) {
-          void loadUserSnippets();
+          void loadUserData();
           void audioEngine.preloadCoreSamples();
         }
       })
       .catch(() => {})
       .finally(() => setAuthReady(true));
     return audioEngine.subscribe(setPlayhead);
-  }, [loadUserSnippets]);
+  }, [loadUserData]);
 
   const scheduleAutoSave = useCallback((updated: Snippet) => {
     if (saveTimerRef.current !== null) clearTimeout(saveTimerRef.current);
@@ -156,6 +243,7 @@ export const App: React.FC = () => {
     saveTimerRef.current = window.setTimeout(async () => {
       try {
         const saved = await api.updateSnippet(updated.id, {
+          folder_id: updated.folder_id,
           title: updated.title,
           playback_mode: updated.playback_mode,
           staff_type: updated.staff_type,
@@ -173,7 +261,7 @@ export const App: React.FC = () => {
         setError(err instanceof Error ? err.message : String(err));
         setSaveState('idle');
       }
-    }, 400);
+    }, 350);
   }, []);
 
   const mutateCurrent = useCallback(
@@ -189,20 +277,23 @@ export const App: React.FC = () => {
     [scheduleAutoSave]
   );
 
+  const selectedFolderForNew =
+    activeFolder !== 'all' && activeFolder !== 'unassigned' ? activeFolder : null;
+
   const handleImageFile = useCallback(
     async (file: File | Blob) => {
-      if (!user) return;
+      if (!user || studentMode) return;
       audioEngine.stop();
       setAnalyzing(true);
       setError(null);
       try {
-        const created = await api.analyzeImage(file, 'auto');
+        const created = await api.analyzeImage(file, 'auto', selectedFolderForNew);
         setCurrent(created);
         setHistory([]);
         setIsEditing(false);
         setSelectedBarIdx(0);
         setSelectedEventIdx(null);
-        setSnippets((prev) => [created, ...prev.filter((s) => s.id !== created.id)].slice(0, 50));
+        setSnippets((prev) => [created, ...prev.filter((s) => s.id !== created.id)].slice(0, 200));
         setSaveState('saved');
       } catch (err) {
         setError(err instanceof Error ? err.message : String(err));
@@ -210,12 +301,12 @@ export const App: React.FC = () => {
         setAnalyzing(false);
       }
     },
-    [user]
+    [user, studentMode, selectedFolderForNew]
   );
 
-  // Global Strg+V (Paste) überall auf der Seite (nur wenn eingeloggt)
+  // Global Strg+V (Paste) überall auf der Seite (nur im Lehrpersonen-Modus!)
   useEffect(() => {
-    if (!user) return;
+    if (!user || studentMode) return;
     const onPaste = (e: ClipboardEvent) => {
       const items = e.clipboardData?.items;
       if (!items) return;
@@ -232,7 +323,7 @@ export const App: React.FC = () => {
     };
     window.addEventListener('paste', onPaste);
     return () => window.removeEventListener('paste', onPaste);
-  }, [user, handleImageFile]);
+  }, [user, studentMode, handleImageFile]);
 
   const appendEvents = useCallback(
     (eventsToAdd: MusicEvent[]) => {
@@ -301,6 +392,7 @@ export const App: React.FC = () => {
 
   // Tastenkürzel (Leertaste immer, Noten-Tasten nur im Bearbeitungsmodus!)
   useEffect(() => {
+    if (studentMode) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (!user || !current || analyzing) return;
       const tag = (e.target as HTMLElement)?.tagName;
@@ -336,7 +428,7 @@ export const App: React.FC = () => {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [user, current, analyzing, isEditing, playhead, loop, appendEvents, toggleDot, removeLastOrSelected, shiftPitch]);
+  }, [studentMode, user, current, analyzing, isEditing, playhead, loop, appendEvents, toggleDot, removeLastOrSelected, shiftPitch]);
 
   const handlePianoClick = (midi: number) => {
     setActivePitch(midi);
@@ -365,13 +457,54 @@ export const App: React.FC = () => {
 
   const handleCreateEmpty = async () => {
     audioEngine.stop();
-    const created = await api.createEmpty('clap', `Takt ${snippets.length + 1}`);
+    const created = await api.createEmpty('clap', `Takt ${snippets.length + 1}`, selectedFolderForNew);
     setCurrent(created);
     setHistory([]);
     setIsEditing(true);
     setSelectedBarIdx(0);
     setSelectedEventIdx(null);
-    setSnippets((prev) => [created, ...prev].slice(0, 50));
+    setSnippets((prev) => [created, ...prev].slice(0, 200));
+  };
+
+  const handleCreateFolder = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const trimmed = newFolderName.trim();
+    if (!trimmed) return;
+    try {
+      const f = await api.createFolder(trimmed, newFolderColor);
+      setFolders((prev) => [...prev, f]);
+      setActiveFolder(f.id);
+      setNewFolderName('');
+      setCreatingFolder(false);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    }
+  };
+
+  const handleRenameActiveFolder = async (folder: Folder) => {
+    const nextName = window.prompt('Neuer Ordnername:', folder.name);
+    if (!nextName || !nextName.trim() || nextName.trim() === folder.name) return;
+    try {
+      const updated = await api.updateFolder(folder.id, { name: nextName.trim() });
+      setFolders((prev) => prev.map((x) => (x.id === updated.id ? updated : x)));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    }
+  };
+
+  const handleDeleteActiveFolder = async (folder: Folder) => {
+    if (!window.confirm(`Ordner „${folder.name}“ löschen? (Alle Takte darin bleiben erhalten!)`)) return;
+    try {
+      await api.deleteFolder(folder.id);
+      setFolders((prev) => prev.filter((x) => x.id !== folder.id));
+      setSnippets((prev) =>
+        prev.map((s) => (s.folder_id === folder.id ? { ...s, folder_id: null } : s))
+      );
+      setCurrent((cur) => (cur && cur.folder_id === folder.id ? { ...cur, folder_id: null } : cur));
+      setActiveFolder('all');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    }
   };
 
   const handleReanalyze = async () => {
@@ -408,13 +541,19 @@ export const App: React.FC = () => {
     await api.logout();
     setUser(null);
     setSnippets([]);
+    setFolders([]);
     setCurrent(null);
     setIsEditing(false);
   };
 
+  // Schüler:innen-Ansicht (ohne Login, direkt unter /schueler oder per Button)
+  if (studentMode) {
+    return <StudentWorkspace onBackToLogin={leaveStudentMode} />;
+  }
+
   if (!authReady) {
     return (
-      <div className="min-h-screen flex items-center justify-center text-[#7A6B57]">
+      <div className="flex min-h-screen items-center justify-center text-[#7A6B57]">
         <Loader2 className="h-6 w-6 animate-spin text-[#4D8B67]" />
       </div>
     );
@@ -426,8 +565,10 @@ export const App: React.FC = () => {
         registrationCodeRequired={regCodeRequired}
         onAuthenticated={(u) => {
           setUser(u);
-          void loadUserSnippets();
+          void loadUserData();
+          void audioEngine.preloadCoreSamples();
         }}
+        onOpenStudentMode={openStudentMode}
       />
     );
   }
@@ -438,6 +579,16 @@ export const App: React.FC = () => {
   const activeTs = currentBar?.time_signature_override ?? current?.time_signature ?? { numerator: 4, denominator: 4 };
   const fillQ = currentBar ? barTotalQuarters(currentBar) : 0;
   const capQ = barCapacityQuarters(activeTs);
+
+  const folderMap = new Map(folders.map((f) => [f.id, f]));
+  const unassignedCount = snippets.filter((s) => !s.folder_id).length;
+  const filteredSnippets = snippets.filter((s) => {
+    if (activeFolder === 'all') return true;
+    if (activeFolder === 'unassigned') return !s.folder_id;
+    return s.folder_id === activeFolder;
+  });
+  const activeFolderObj =
+    activeFolder !== 'all' && activeFolder !== 'unassigned' ? folderMap.get(activeFolder) ?? null : null;
 
   return (
     <div
@@ -586,9 +737,9 @@ export const App: React.FC = () => {
           <section className="paper-card relative rounded-3xl p-4 sm:p-6">
             <MeadowCornerDoodle className="pointer-events-none absolute top-2 right-3 hidden h-12 w-20 opacity-70 sm:block" />
 
-            {/* Kopfzeile: Takt-Name direkt umbenennbar + Bearbeiten-Button */}
+            {/* Kopfzeile: Takt-Name + 1-Klick-Ordner-Auswahl + Bearbeiten-Button */}
             <div className="mb-4 flex flex-wrap items-center justify-between gap-2 pr-0 sm:pr-20">
-              <div className="flex min-w-0 flex-1 items-center gap-2">
+              <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
                 <input
                   type="text"
                   value={current.title}
@@ -598,8 +749,30 @@ export const App: React.FC = () => {
                   }}
                   placeholder="Name für diesen Takt…"
                   aria-label="Name des Takts"
-                  className="font-serif-book w-full max-w-md rounded-xl border-2 border-transparent bg-transparent px-2 py-1 text-xl font-bold text-[#2F2A24] transition hover:border-[#E5DAC4] hover:bg-[#FAF4E6] focus:border-[#55946D] focus:bg-[#FFFDF8] focus:outline-hidden"
+                  className="font-serif-book w-full max-w-xs rounded-xl border-2 border-transparent bg-transparent px-2 py-1 text-xl font-bold text-[#2F2A24] transition hover:border-[#E5DAC4] hover:bg-[#FAF4E6] focus:border-[#55946D] focus:bg-[#FFFDF8] focus:outline-hidden"
                 />
+
+                {/* 1-Klick Ordner-Zuordnung */}
+                {folders.length > 0 && (
+                  <select
+                    value={current.folder_id ?? ''}
+                    onChange={(e) => {
+                      const nextFid = e.target.value || null;
+                      mutateCurrent((s) => ({ ...s, folder_id: nextFid }));
+                    }}
+                    aria-label="Ordner zuordnen"
+                    title="Takt in Ordner einordnen"
+                    className="rounded-xl border border-[#D8CBB3] bg-[#FAF4E6] px-2.5 py-1 text-xs font-bold text-[#5A4D3E] hover:border-[#B6A484] focus:border-[#55946D] focus:outline-hidden"
+                  >
+                    <option value="">📁 Ohne Ordner</option>
+                    {folders.map((f) => (
+                      <option key={f.id} value={f.id}>
+                        📁 {f.name}
+                      </option>
+                    ))}
+                  </select>
+                )}
+
                 {saveState === 'saving' && (
                   <span className="shrink-0 text-[11px] font-bold text-[#8E7F6B]">Speichert…</span>
                 )}
@@ -795,7 +968,7 @@ export const App: React.FC = () => {
               </div>
             </div>
 
-            {/* Großer, klarer Kinder-Vorzähler während des Einzählens (kein Takt leuchtet zu früh!) */}
+            {/* Großer, klarer Kinder-Vorzähler */}
             {isCountingIn && (
               <div className="mb-4 flex flex-wrap items-center justify-center gap-3 rounded-2xl border-2 border-[#EBB844] bg-[#FFF6CC] px-4 py-3 shadow-xs">
                 <span className="text-sm font-extrabold uppercase tracking-wide text-[#8A5E0E]">
@@ -825,7 +998,6 @@ export const App: React.FC = () => {
               </div>
             )}
 
-            {/* Warnungen falls ein Takt rechnerisch nicht ganz aufgeht */}
             {current.warnings.length > 0 && (
               <div className="mb-4 rounded-xl border border-[#EBB844] bg-[#FFF9E3] px-3.5 py-2 text-xs font-bold text-[#8A5E0E]">
                 {current.warnings.join(' · ')}
@@ -873,7 +1045,7 @@ export const App: React.FC = () => {
               />
             </div>
 
-            {/* 4. Bearbeitungs-Baukasten – standardmäßig VERSTECKT, erscheint erst nach Klick auf "Bearbeiten"! */}
+            {/* 4. Bearbeitungs-Baukasten (versteckt bis "Bearbeiten" geklickt wird) */}
             {isEditing && (
               <div className="space-y-3 rounded-2xl border-2 border-[#D7C9AE] bg-[#FAF4E6] p-3.5">
                 <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1078,67 +1250,209 @@ export const App: React.FC = () => {
           </section>
         )}
 
-        {/* Meine gespeicherten Takte als übersichtliches Grid */}
-        {snippets.length > 0 && (
+        {/* Meine Takte mit farbigen Schulheft-Ordnern */}
+        {(snippets.length > 0 || folders.length > 0) && (
           <section className="pt-2">
-            <h2 className="mb-3 text-sm font-bold text-[#6E604F]">
-              Meine Takte ({snippets.length})
-            </h2>
-            <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5">
-              {snippets.map((s) => {
-                const isSel = current?.id === s.id;
-                return (
-                  <div
-                    key={s.id}
-                    onClick={() => {
-                      audioEngine.stop();
-                      setCurrent(s);
-                      setHistory([]);
-                      setIsEditing(false);
-                      setSelectedBarIdx(0);
-                      setSelectedEventIdx(null);
-                    }}
-                    className={`group flex cursor-pointer flex-col overflow-hidden rounded-2xl border-2 bg-[#FFFDF8] transition ${
-                      isSel
-                        ? 'border-[#5E9E75] ring-2 ring-[#C5E5CF]'
-                        : 'border-[#E4D8C1] hover:border-[#C5B495]'
+            {/* Ordner-Registerkarten */}
+            <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => setActiveFolder('all')}
+                  className={`school-btn inline-flex items-center gap-1.5 rounded-full border-2 px-3 py-1 text-xs font-extrabold transition ${
+                    activeFolder === 'all'
+                      ? 'border-[#4D4234] bg-[#4D4234] text-white'
+                      : 'border-[#DFD2B8] bg-[#FFFDF8] text-[#5D5040] hover:bg-[#FAF3E3]'
+                  }`}
+                >
+                  Alle ({snippets.length})
+                </button>
+
+                {folders.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setActiveFolder('unassigned')}
+                    className={`school-btn inline-flex items-center gap-1.5 rounded-full border-2 px-3 py-1 text-xs font-bold transition ${
+                      activeFolder === 'unassigned'
+                        ? 'border-[#8C7B63] bg-[#8C7B63] text-white'
+                        : 'border-[#DFD2B8] bg-[#FFFDF8] text-[#7A6B57] hover:bg-[#FAF3E3]'
                     }`}
                   >
-                    <div className="flex h-16 items-center justify-center bg-[#FAF4E6] p-1.5">
-                      {s.image_url ? (
-                        <img
-                          src={s.image_url}
-                          alt={s.title}
-                          className="max-h-full max-w-full rounded object-contain"
-                        />
-                      ) : (
-                        <Music className="h-6 w-6 text-[#CBBBA0]" />
-                      )}
-                    </div>
-                    <div className="flex items-center justify-between gap-1 px-2.5 py-2">
-                      <div className="min-w-0">
-                        <div className="truncate text-xs font-extrabold text-[#383027]">{s.title}</div>
-                        <div className="text-[10px] font-bold text-[#857764]">
-                          {s.time_signature.numerator}/{s.time_signature.denominator} · {s.bars.length} Takte ·{' '}
-                          {s.playback_mode === 'piano' ? 'Klavier' : 'Klatschen'}
-                        </div>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          void handleDeleteSnippet(s.id);
-                        }}
-                        className="rounded-lg p-1 text-[#A89A85] hover:bg-[#FDECE8] hover:text-[#B84C35]"
-                        title="Entfernen"
-                      >
-                        <Trash2 className="h-3.5 w-3.5" />
-                      </button>
-                    </div>
-                  </div>
-                );
-              })}
+                    Ohne Ordner ({unassignedCount})
+                  </button>
+                )}
+
+                {folders.map((f) => {
+                  const st = folderStyle(f.color);
+                  const count = snippets.filter((s) => s.folder_id === f.id).length;
+                  const isSel = activeFolder === f.id;
+                  return (
+                    <button
+                      key={f.id}
+                      type="button"
+                      onClick={() => setActiveFolder(f.id)}
+                      className={`school-btn inline-flex items-center gap-1.5 rounded-full border-2 px-3 py-1 text-xs font-extrabold transition ${
+                        isSel ? st.active : st.idle
+                      }`}
+                    >
+                      <FolderIcon className="h-3.5 w-3.5" />
+                      {f.name} ({count})
+                    </button>
+                  );
+                })}
+
+                <button
+                  type="button"
+                  onClick={() => setCreatingFolder((v) => !v)}
+                  className="school-btn inline-flex items-center gap-1 rounded-full border-2 border-dashed border-[#CBB896] bg-[#FFFDF8] px-3 py-1 text-xs font-bold text-[#6E604F] hover:border-[#55946D] hover:text-[#2F6344]"
+                >
+                  <FolderPlus className="h-3.5 w-3.5" />
+                  Ordner +
+                </button>
+              </div>
+
+              {/* Aktionen für aktuell gewählten Ordner */}
+              {activeFolderObj && (
+                <div className="flex items-center gap-1.5 text-xs">
+                  <button
+                    type="button"
+                    onClick={() => void handleRenameActiveFolder(activeFolderObj)}
+                    className="inline-flex items-center gap-1 rounded-lg border border-[#D8CBB3] bg-[#FFFDF8] px-2 py-1 font-bold text-[#5D5040] hover:bg-[#FFF5DC]"
+                  >
+                    <Pencil className="h-3 w-3" />
+                    Umbenennen
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void handleDeleteActiveFolder(activeFolderObj)}
+                    className="inline-flex items-center gap-1 rounded-lg border border-[#E8B1A2] bg-[#FFF0EC] px-2 py-1 font-bold text-[#AD442E] hover:bg-[#FDE2DA]"
+                    title="Ordner entfernen (Takte bleiben erhalten)"
+                  >
+                    <Trash2 className="h-3 w-3" />
+                    Ordner löschen
+                  </button>
+                </div>
+              )}
             </div>
+
+            {/* Inline-Formular: Neuen Ordner anlegen */}
+            {creatingFolder && (
+              <form
+                onSubmit={handleCreateFolder}
+                className="mb-3 flex flex-wrap items-center gap-2 rounded-2xl border-2 border-[#DFD2B8] bg-[#FFFDF8] p-3"
+              >
+                <input
+                  type="text"
+                  autoFocus
+                  required
+                  maxLength={80}
+                  placeholder="Ordnername (z. B. 3/4-Takt oder Klasse 4a)"
+                  value={newFolderName}
+                  onChange={(e) => setNewFolderName(e.target.value)}
+                  className="min-w-52 flex-1 rounded-xl border-2 border-[#D8CBB3] bg-[#FAF4E6] px-3 py-1.5 text-xs font-bold text-[#2F2A24] focus:border-[#55946D] focus:bg-white focus:outline-hidden"
+                />
+                <div className="flex items-center gap-1.5">
+                  {FOLDER_COLORS.map((c) => (
+                    <button
+                      key={c.id}
+                      type="button"
+                      onClick={() => setNewFolderColor(c.id)}
+                      className={`h-6 w-6 rounded-full ${c.dot} transition ${
+                        newFolderColor === c.id ? 'scale-115 ring-2 ring-[#2F2A24] ring-offset-2' : 'opacity-75 hover:opacity-100'
+                      }`}
+                      title={`Farbe ${c.id}`}
+                    />
+                  ))}
+                </div>
+                <button
+                  type="submit"
+                  className="school-btn rounded-xl border-2 border-[#336B4A] bg-[#468761] px-3.5 py-1.5 text-xs font-extrabold text-white hover:bg-[#3C7855]"
+                >
+                  Anlegen
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setCreatingFolder(false)}
+                  className="rounded-lg p-1.5 text-[#8E7F6B] hover:bg-[#FAF4E6]"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </form>
+            )}
+
+            {/* Takte-Grid */}
+            {filteredSnippets.length === 0 ? (
+              <div className="rounded-2xl border-2 border-dashed border-[#DFD2B8] bg-[#FFFDF8]/70 p-6 text-center text-xs font-bold text-[#8A7B67]">
+                In diesem Ordner sind noch keine Takte. Oben neben dem Titel kannst du jeden Takt in diesen Ordner einordnen – oder direkt einen neuen einfügen.
+              </div>
+            ) : (
+              <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5">
+                {filteredSnippets.map((s) => {
+                  const isSel = current?.id === s.id;
+                  const fObj = s.folder_id ? folderMap.get(s.folder_id) : null;
+                  return (
+                    <div
+                      key={s.id}
+                      onClick={() => {
+                        audioEngine.stop();
+                        setCurrent(s);
+                        setHistory([]);
+                        setIsEditing(false);
+                        setSelectedBarIdx(0);
+                        setSelectedEventIdx(null);
+                      }}
+                      className={`group flex cursor-pointer flex-col overflow-hidden rounded-2xl border-2 bg-[#FFFDF8] transition ${
+                        isSel
+                          ? 'border-[#5E9E75] ring-2 ring-[#C5E5CF]'
+                          : 'border-[#E4D8C1] hover:border-[#C5B495]'
+                      }`}
+                    >
+                      <div className="flex h-16 items-center justify-center bg-[#FAF4E6] p-1.5">
+                        {s.image_url ? (
+                          <img
+                            src={s.image_url}
+                            alt={s.title}
+                            className="max-h-full max-w-full rounded object-contain"
+                          />
+                        ) : (
+                          <Music className="h-6 w-6 text-[#CBBBA0]" />
+                        )}
+                      </div>
+                      <div className="flex items-start justify-between gap-1 px-2.5 py-2">
+                        <div className="min-w-0">
+                          <div className="truncate text-xs font-extrabold text-[#383027]">{s.title}</div>
+                          <div className="text-[10px] font-bold text-[#857764]">
+                            {s.time_signature.numerator}/{s.time_signature.denominator} · {s.bars.length} Takte ·{' '}
+                            {s.playback_mode === 'piano' ? 'Klavier' : 'Klatschen'}
+                          </div>
+                          {fObj && activeFolder === 'all' && (
+                            <span
+                              className={`mt-1 inline-flex items-center gap-1 rounded-full px-1.5 py-0.5 text-[9px] font-extrabold ${
+                                folderStyle(fObj.color).badge
+                              }`}
+                            >
+                              <FolderIcon className="h-2.5 w-2.5" />
+                              <span className="max-w-24 truncate">{fObj.name}</span>
+                            </span>
+                          )}
+                        </div>
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            void handleDeleteSnippet(s.id);
+                          }}
+                          className="rounded-lg p-1 text-[#A89A85] hover:bg-[#FDECE8] hover:text-[#B84C35]"
+                          title="Entfernen"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
           </section>
         )}
       </main>
