@@ -1,0 +1,50 @@
+@import "tailwindcss";
+
+@layer base {
+  body {
+    font-family: "Nunito", "Trebuchet MS", ui-rounded, system-ui, -apple-system, sans-serif;
+    background-color: #fbf6ea;
+    color: #2f2a24;
+  }
+
+  h1, h2, .font-serif-book {
+    font-family: "Fraunces", Georgia, "Palatino Linotype", serif;
+  }
+}
+
+/* Zartes Schulheft-Papier mit feinem Punktraster */
+.notebook-bg {
+  background-color: #fbf6ea;
+  background-image:
+    radial-gradient(rgba(176, 154, 118, 0.24) 1px, transparent 1px),
+    linear-gradient(180deg, rgba(255, 249, 234, 0.65) 0%, rgba(251, 246, 234, 0) 240px);
+  background-size: 24px 24px, 100% 100%;
+}
+
+/* Papierkärtchen mit warmem Buch-Schatten */
+.paper-card {
+  background-color: #fffdf8;
+  border: 1.5px solid #e3d6be;
+  box-shadow: 0 3px 0 #e6dbc5, 0 10px 24px -14px rgba(82, 62, 32, 0.18);
+}
+
+/* Kleiner Washi-Tape-Streifen für den eingeklebten Takt-Screenshot */
+.washi-tape {
+  background: repeating-linear-gradient(
+    -45deg,
+    rgba(242, 198, 92, 0.55),
+    rgba(242, 198, 92, 0.55) 7px,
+    rgba(255, 233, 168, 0.65) 7px,
+    rgba(255, 233, 168, 0.65) 14px
+  );
+  border-left: 1px dashed rgba(173, 134, 48, 0.35);
+  border-right: 1px dashed rgba(173, 134, 48, 0.35);
+}
+
+/* Haptische Schul-Kärtchen-Buttons */
+.school-btn {
+  transition: transform 80ms ease, box-shadow 80ms ease, background-color 120ms ease;
+}
+.school-btn:active:not(:disabled) {
+  transform: translateY(1px);
+}

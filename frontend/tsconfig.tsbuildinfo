@@ -1,0 +1,1 @@
+{"root":["./src/App.tsx","./src/main.tsx","./src/api/client.ts","./src/audio/engine.ts","./src/components/AuthScreen.tsx","./src/components/FloralDecor.tsx","./src/components/StaffNotation.tsx","./src/types/music.ts"],"version":"5.9.3"}
