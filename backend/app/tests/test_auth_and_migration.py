@@ -70,6 +70,16 @@ def test_folders_crud_and_safe_deletion():
     assert r_ren.status_code == 200
     assert r_ren.json()["name"] == "Klasse 4b"
 
+    # Export entire folder as ZIP (MP3)
+    import io, zipfile
+    r_zip = c_mori.get(f"/api/v1/folders/{fid}/export?format=mp3")
+    assert r_zip.status_code == 200
+    assert r_zip.headers["content-type"].startswith("application/zip")
+    with zipfile.ZipFile(io.BytesIO(r_zip.content), "r") as zf:
+        names = zf.namelist()
+        assert len(names) == 1
+        assert names[0].endswith(".mp3")
+
     # Delete folder -> snippet MUST survive with folder_id = None!
     assert c_mori.delete(f"/api/v1/folders/{fid}").status_code == 204
     snips = c_mori.get("/api/v1/snippets").json()

@@ -620,7 +620,7 @@ export const App: React.FC = () => {
       />
 
       {/* Schulheft-Header */}
-      <header className="mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-3 px-4 pt-5 pb-4">
+      <header className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3 px-4 pt-5 pb-4">
         <div className="flex items-center gap-3">
           <DaisyDoodle className="h-11 w-11 shrink-0" />
           <div>
@@ -673,7 +673,7 @@ export const App: React.FC = () => {
         </div>
       </header>
 
-      <main className="mx-auto max-w-5xl space-y-5 px-4">
+      <main className="mx-auto max-w-6xl space-y-5 px-4">
         {dragOver && (
           <div className="rounded-2xl border-2 border-dashed border-[#55946D] bg-[#EBF7EF] p-6 text-center text-sm font-bold text-[#2F6344]">
             Bild einfach hier loslassen – die Noten werden sofort erkannt!
@@ -1313,7 +1313,29 @@ export const App: React.FC = () => {
 
               {/* Aktionen für aktuell gewählten Ordner */}
               {activeFolderObj && (
-                <div className="flex items-center gap-1.5 text-xs">
+                <div className="flex flex-wrap items-center gap-1.5 text-xs">
+                  {filteredSnippets.length > 0 && (
+                    <>
+                      <a
+                        href={api.folderExportUrl(activeFolderObj.id, 'mp3')}
+                        download
+                        className="inline-flex items-center gap-1 rounded-lg border border-[#B8D7C2] bg-[#EDF7F0] px-2.5 py-1 font-bold text-[#2F6344] hover:bg-[#DFF0E5]"
+                        title="Alle Takte in diesem Ordner als MP3-ZIP herunterladen"
+                      >
+                        <Download className="h-3 w-3" />
+                        Ordner MP3 (.zip)
+                      </a>
+                      <a
+                        href={api.folderExportUrl(activeFolderObj.id, 'wav')}
+                        download
+                        className="inline-flex items-center gap-1 rounded-lg border border-[#B5CFE3] bg-[#EDF5FB] px-2.5 py-1 font-bold text-[#2E5B80] hover:bg-[#DCEBF7]"
+                        title="Alle Takte in diesem Ordner als WAV-ZIP herunterladen"
+                      >
+                        <Download className="h-3 w-3" />
+                        Ordner WAV (.zip)
+                      </a>
+                    </>
+                  )}
                   <button
                     type="button"
                     onClick={() => void handleRenameActiveFolder(activeFolderObj)}

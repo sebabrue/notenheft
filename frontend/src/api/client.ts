@@ -69,6 +69,10 @@ export const api = {
     return apiJson(`/api/v1/folders/${id}`, { method: 'DELETE' });
   },
 
+  folderExportUrl(id: string, format: 'wav' | 'mp3'): string {
+    return `/api/v1/folders/${id}/export?format=${format}`;
+  },
+
   listSnippets(): Promise<Snippet[]> {
     return apiJson('/api/v1/snippets');
   },

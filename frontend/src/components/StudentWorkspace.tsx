@@ -288,7 +288,7 @@ export const StudentWorkspace: React.FC<StudentWorkspaceProps> = ({ onBackToLogi
       <PencilStripe />
 
       {/* Freundlicher, reduzierter Schüler-Header */}
-      <header className="mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-3 px-4 pt-5 pb-4">
+      <header className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3 px-4 pt-5 pb-4">
         <div className="flex items-center gap-3">
           <DaisyDoodle className="h-11 w-11 shrink-0" />
           <div>
@@ -330,7 +330,7 @@ export const StudentWorkspace: React.FC<StudentWorkspaceProps> = ({ onBackToLogi
         </div>
       </header>
 
-      <main className="mx-auto max-w-5xl space-y-5 px-4">
+      <main className="mx-auto max-w-6xl space-y-5 px-4">
         <section className="paper-card relative rounded-3xl p-4 sm:p-6">
           <MeadowCornerDoodle className="pointer-events-none absolute top-2 right-3 hidden h-12 w-20 opacity-70 sm:block" />
 

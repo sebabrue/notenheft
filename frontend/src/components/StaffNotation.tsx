@@ -100,6 +100,7 @@ const SingleBarSvg: React.FC<{
   bar: Bar;
   barIndex: number;
   isFirst: boolean;
+  isRowStart: boolean;
   staffType: Snippet['staff_type'];
   keySignature: string;
   defaultTimeSig: Snippet['time_signature'];
@@ -117,6 +118,7 @@ const SingleBarSvg: React.FC<{
   bar,
   barIndex,
   isFirst,
+  isRowStart,
   staffType,
   keySignature,
   defaultTimeSig,
@@ -136,9 +138,9 @@ const SingleBarSvg: React.FC<{
 
   const ts = bar.time_signature_override ?? defaultTimeSig;
   const isEmpty = bar.status === 'empty_bar' || bar.events.length === 0;
-  const baseWidth = isFirst ? 280 : 230;
-  const barWidth = Math.max(baseWidth, 98 + bar.events.length * 40);
-  const height = 128;
+  // Exact 1.22 : 1 ratio matching grid-cols-[1.22fr_1fr_1fr_1fr] -> identical scale & staff height across all 4 bars!
+  const barWidth = isRowStart ? 268 : 220;
+  const height = 98;
 
   // Effect 1: Draw VexFlow SVG ONLY when musical data changes — NEVER during playback!
   useEffect(() => {
@@ -150,35 +152,57 @@ const SingleBarSvg: React.FC<{
     try {
       const renderer = new Renderer(el, Renderer.Backends.SVG);
       renderer.resize(barWidth, height);
+      const svgEl = el.querySelector('svg');
+      if (svgEl) {
+        svgEl.setAttribute('viewBox', `0 0 ${barWidth} ${height}`);
+        svgEl.setAttribute('preserveAspectRatio', 'xMidYMid meet');
+        svgEl.style.width = '100%';
+        svgEl.style.height = 'auto';
+        svgEl.style.display = 'block';
+      }
       const ctx = renderer.getContext();
 
-      const stave = new Stave(4, 15, barWidth - 8, {
+      const stave = new Stave(4, -2, barWidth - 8, {
         num_lines: staffType === 'rhythm_1line' ? 1 : 5,
       });
 
-      if (isFirst) {
+      const addClefAndKey = (target: Stave) => {
         if (staffType === 'treble_5line') {
-          stave.addClef('treble');
+          target.addClef('treble');
           if (keySignature && keySignature !== 'C') {
             try {
-              stave.addKeySignature(keySignature);
+              target.addKeySignature(keySignature);
             } catch {
               // ignore
             }
           }
         } else if (staffType === 'bass_5line') {
-          stave.addClef('bass');
+          target.addClef('bass');
           if (keySignature && keySignature !== 'C') {
             try {
-              stave.addKeySignature(keySignature);
+              target.addKeySignature(keySignature);
             } catch {
               // ignore
             }
           }
         } else {
-          stave.addClef('percussion');
+          target.addClef('percussion');
         }
-        stave.addTimeSignature(`${ts.numerator}/${ts.denominator}`);
+      };
+
+      if (isRowStart) {
+        addClefAndKey(stave);
+        if (isFirst || bar.time_signature_override) {
+          stave.addTimeSignature(`${ts.numerator}/${ts.denominator}`);
+        } else {
+          // Match exact noteStartX of Row 1 (invisible time-signature placeholder) so notes align vertically across rows
+          const refStave = new Stave(4, -2, barWidth - 8, {
+            num_lines: staffType === 'rhythm_1line' ? 1 : 5,
+          });
+          addClefAndKey(refStave);
+          refStave.addTimeSignature(`${defaultTimeSig.numerator}/${defaultTimeSig.denominator}`);
+          stave.setNoteStartX(refStave.getNoteStartX());
+        }
       } else if (bar.time_signature_override) {
         stave.addTimeSignature(`${ts.numerator}/${ts.denominator}`);
       }
@@ -191,8 +215,8 @@ const SingleBarSvg: React.FC<{
       if (isEmpty) {
         const xStart = stave.getNoteStartX() + 8;
         const availW = Math.max(40, barWidth - xStart - 16);
-        const yTop = 26;
-        const boxH = 56;
+        const yTop = 18;
+        const boxH = 48;
 
         ctx.save();
         ctx.setFillStyle('rgba(91, 143, 185, 0.10)');
@@ -265,7 +289,7 @@ const SingleBarSvg: React.FC<{
         maintain_stem_directions: staffType === 'rhythm_1line',
       });
 
-      const formatWidth = Math.max(60, barWidth - (stave.getNoteStartX() - 4) - 24);
+      const formatWidth = Math.max(70, barWidth - (stave.getNoteStartX() - 4) - 16);
       new Formatter().joinVoices([voice]).format([voice], formatWidth);
       voice.draw(ctx, stave);
       beams.forEach((b) => b.setContext(ctx).draw());
@@ -313,7 +337,7 @@ const SingleBarSvg: React.FC<{
     } catch (err) {
       el.innerHTML = `<div class="p-3 text-xs text-[#9E4F3D]">Darstellungshinweis (${String(err)})</div>`;
     }
-  }, [bar, barIndex, isFirst, staffType, keySignature, ts, barWidth, isEmpty, isEditing, onSelectEvent]);
+  }, [bar, barIndex, isFirst, isRowStart, staffType, keySignature, ts, barWidth, isEmpty, isEditing, onSelectEvent]);
 
   // Effect 2: Instant (<0.2ms) SVG DOM color highlight during playback or edit selection — zero flicker!
   useEffect(() => {
@@ -372,13 +396,12 @@ const SingleBarSvg: React.FC<{
       onClick={() => {
         if (isEditing && onSelectBar) onSelectBar(barIndex);
       }}
-      className={`relative select-none rounded-2xl border-2 transition-all duration-100 ${cardStyle} ${
+      className={`relative min-w-0 select-none rounded-2xl border-2 transition-all duration-100 ${cardStyle} ${
         isEditing ? 'cursor-pointer' : 'cursor-default'
       }`}
-      style={{ width: barWidth }}
       title={bar.validation_message ?? `Takt ${bar.bar_number}`}
     >
-      <div className="flex items-center justify-between px-2.5 pt-1.5 text-[11px] font-bold">
+      <div className="flex items-center justify-between px-2.5 pt-1 text-[11px] font-bold">
         {isPlayingBar ? (
           <span className="inline-flex items-center gap-1 rounded-full bg-[#2E8555] px-2.5 py-0.5 text-[11px] font-extrabold text-white shadow-2xs">
             ▶ Takt {bar.bar_number}
@@ -444,13 +467,14 @@ export const StaffNotation: React.FC<StaffNotationProps> = ({
   onSelectEvent,
 }) => {
   return (
-    <div className="flex flex-wrap items-start gap-3">
+    <div className="grid grid-cols-1 gap-2.5 min-[460px]:grid-cols-2 min-[680px]:grid-cols-[1.22fr_1fr_1fr_1fr]">
       {snippet.bars.map((bar, idx) => (
         <SingleBarSvg
           key={`${snippet.id}-bar-${idx}`}
           bar={bar}
           barIndex={idx}
           isFirst={idx === 0}
+          isRowStart={idx % 4 === 0}
           staffType={snippet.staff_type}
           keySignature={snippet.key_signature}
           defaultTimeSig={snippet.time_signature}

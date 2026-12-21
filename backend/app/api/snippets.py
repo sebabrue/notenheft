@@ -3,9 +3,10 @@ import io
 import json
 import re
 import time
+import zipfile
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, Response
 from PIL import Image
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -173,6 +174,67 @@ def update_folder(
     db.commit()
     db.refresh(f)
     return _serialize_folder(f)
+
+
+@router.get("/folders/{folder_id}/export")
+def export_folder_zip(
+    folder_id: str,
+    format: str = Query(default="mp3", pattern="^(wav|mp3)$"),
+    user: User = Depends(require_user),
+    db: Session = Depends(get_db),
+):
+    f = db.get(Folder, folder_id)
+    if not f or f.user_id != user.id:
+        raise HTTPException(status_code=404, detail="Ordner nicht gefunden.")
+
+    items = db.scalars(
+        select(Snippet)
+        .where(Snippet.user_id == user.id, Snippet.folder_id == f.id)
+        .order_by(Snippet.created_at.asc())
+    ).all()
+    if not items:
+        raise HTTPException(status_code=400, detail="Dieser Ordner enthält noch keine Takte zum Herunterladen.")
+
+    buf = io.BytesIO()
+    used_names: set[str] = set()
+    with zipfile.ZipFile(buf, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+        for idx, s in enumerate(items, start=1):
+            bars = [Bar.model_validate(b) for b in json.loads(s.bars_json or "[]")]
+            ts = TimeSignature(numerator=s.time_sig_num, denominator=s.time_sig_den)
+            rhash = compute_render_hash(
+                bars, ts, s.bpm, s.playback_mode, s.count_in_bars, s.empty_bar_behavior
+            )
+            if rhash != s.render_hash:
+                s.render_hash = rhash
+                db.commit()
+            file_path = render_to_cached_file(
+                render_hash=rhash,
+                fmt=format,
+                bars=bars,
+                time_signature=ts,
+                bpm=s.bpm,
+                playback_mode=s.playback_mode,
+                count_in_bars=s.count_in_bars,
+                empty_bar_behavior=s.empty_bar_behavior,
+            )
+            base_name = f"{idx:02d}_{_safe_filename(s.title)}_{s.playback_mode}_{s.bpm}bpm"
+            arcname = f"{base_name}.{format}"
+            n = 2
+            while arcname in used_names:
+                arcname = f"{base_name}_{n}.{format}"
+                n += 1
+            used_names.add(arcname)
+            zf.write(file_path, arcname=arcname)
+
+    zip_filename = f"{_safe_filename(f.name)}_{format}.zip"
+    return Response(
+        content=buf.getvalue(),
+        media_type="application/zip",
+        headers={
+            "Content-Disposition": f'attachment; filename="{zip_filename}"',
+            "Cache-Control": "no-store",
+        },
+    )
 
 
 @router.delete("/folders/{folder_id}", status_code=204)
